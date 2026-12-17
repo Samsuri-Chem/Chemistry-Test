@@ -1,5 +1,5 @@
 /**
- * guru/soal.js - Manajemen Bank Soal (Tambah, Ubah, Hapus, Filter, Impor & Ekspor)
+ * guru/soal.js - Manajemen Bank Soal (Tambah, Ubah, Hapus, Filter, Paginasi, Impor & Ekspor)
  */
 import { api } from '../api.js';
 import { state } from '../state.js';
@@ -15,6 +15,8 @@ export function renderSoal(container, reload) {
   const babList = [...new Set(allSoal.map(q => String(q.bab || '').trim()).filter(Boolean))].sort();
 
   const filter = { q: '', mapel: '', tingkat: '', tipe: '', kesulitan: '', bab: '' };
+  let page = 1;
+  let perPage = 25;
 
   function getFiltered() {
     return allSoal.filter(q => {
@@ -48,16 +50,73 @@ export function renderSoal(container, reload) {
     return '"' + s.replace(/"/g, '""') + '"';
   }
 
+  function renderPagination(el, total, curPage, totalPages, onPage) {
+    if (!el) return;
+    if (total === 0) {
+      el.innerHTML = '';
+      return;
+    }
+    const start = (curPage - 1) * perPage + 1;
+    const end = Math.min(total, curPage * perPage);
+
+    const nums = [];
+    const maxBtn = 5;
+    let pStart = Math.max(1, curPage - Math.floor(maxBtn / 2));
+    let pEnd = Math.min(totalPages, pStart + maxBtn - 1);
+    if (pEnd - pStart + 1 < maxBtn) pStart = Math.max(1, pEnd - maxBtn + 1);
+    for (let i = pStart; i <= pEnd; i++) nums.push(i);
+
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+        <div style="font-size:13px;color:var(--muted)">
+          Menampilkan <b>${start}–${end}</b> dari <b>${total}</b> soal
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <select id="soalPerPage" style="width:auto;padding:5px 8px;font-size:12.5px">
+            ${[10, 25, 50, 100].map(n => `<option value="${n}" ${perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+          </select>
+          <button class="btn btn-sm" data-pg="${curPage - 1}" ${curPage <= 1 ? 'disabled' : ''}>← Sebelumnya</button>
+          ${pStart > 1 ? `<button class="btn btn-sm" data-pg="1">1</button>${pStart > 2 ? '<span style="color:var(--muted);padding:0 2px">…</span>' : ''}` : ''}
+          ${nums.map(n => `<button class="btn btn-sm ${n === curPage ? 'btn-primary' : ''}" data-pg="${n}">${n}</button>`).join('')}
+          ${pEnd < totalPages ? `${pEnd < totalPages - 1 ? '<span style="color:var(--muted);padding:0 2px">…</span>' : ''}<button class="btn btn-sm" data-pg="${totalPages}">${totalPages}</button>` : ''}
+          <button class="btn btn-sm" data-pg="${curPage + 1}" ${curPage >= totalPages ? 'disabled' : ''}>Berikutnya →</button>
+        </div>
+      </div>`;
+
+    el.querySelector('#soalPerPage').onchange = (e) => {
+      perPage = Number(e.target.value) || 25;
+      page = 1;
+      renderList();
+    };
+    el.querySelectorAll('[data-pg]').forEach(btn => {
+      btn.onclick = () => {
+        const target = Number(btn.dataset.pg);
+        if (target >= 1 && target <= totalPages && target !== curPage) {
+          onPage(target);
+        }
+      };
+    });
+  }
+
   function renderList() {
     const list = getFiltered();
+    const total = list.length;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    if (page > totalPages) page = totalPages;
+    if (page < 1) page = 1;
+
+    const offset = (page - 1) * perPage;
+    const pageItems = list.slice(offset, offset + perPage);
+
     const tbody = container.querySelector('#soalTbody');
     const countEl = container.querySelector('#soalCount');
-    if (countEl) countEl.textContent = list.length;
+    const pagerEl = container.querySelector('#soalPager');
+    if (countEl) countEl.textContent = total;
     if (!tbody) return;
 
-    tbody.innerHTML = list.map((q, i) => `
+    tbody.innerHTML = pageItems.map((q, i) => `
       <tr>
-        <td>${i + 1}</td>
+        <td>${offset + i + 1}</td>
         <td><span class="badge b-pri">${esc(TIPE_LABELS[q.tipe] || q.tipe)}</span></td>
         <td style="max-width:420px">
           <div>${esc(q.pertanyaan).slice(0, 140)}${q.pertanyaan.length > 140 ? '...' : ''}</div>
@@ -84,6 +143,12 @@ export function renderSoal(container, reload) {
       toast('Soal dihapus.', 'ok');
       await reload();
     });
+
+    renderPagination(pagerEl, total, page, totalPages, (next) => {
+      page = next;
+      renderList();
+      container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   container.innerHTML = `
@@ -93,7 +158,7 @@ export function renderSoal(container, reload) {
           <button class="btn btn-primary btn-sm" id="btnTambahSoal">+ Soal</button>
           <button class="btn btn-sm" id="btnImporSoal">↑ Impor</button>
           <button class="btn btn-sm" id="btnEksporSoal">↓ Ekspor</button>
-          <span style="font-size:13px;color:var(--muted);margin-left:6px">Menampilkan <b id="soalCount">${allSoal.length}</b> soal</span>
+          <span style="font-size:13px;color:var(--muted);margin-left:6px">Total <b id="soalCount">${allSoal.length}</b> soal</span>
         </div>
         <input id="fCari" placeholder="Cari soal..." style="max-width:260px">
       </div>
@@ -127,12 +192,17 @@ export function renderSoal(container, reload) {
           <tbody id="soalTbody"></tbody>
         </table>
       </div>
+      <div id="soalPager"></div>
     </div>`;
 
   const bindFilter = (id, key) => {
     const el = container.querySelector(id);
     if (!el) return;
-    el.oninput = el.onchange = () => { filter[key] = el.value.trim(); renderList(); };
+    el.oninput = el.onchange = () => {
+      filter[key] = el.value.trim();
+      page = 1;
+      renderList();
+    };
   };
   bindFilter('#fCari', 'q');
   bindFilter('#fMapel', 'mapel');
