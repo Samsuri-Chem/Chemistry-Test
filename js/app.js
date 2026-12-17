@@ -50,6 +50,51 @@ function renderLogin() {
   };
 }
 
+function renderDenganPilihUjian(content, mode, initialUjianId) {
+  const daftarUjian = state.data.ujian || [];
+  if (!daftarUjian.length) {
+    content.innerHTML = `
+      <div class="card" style="text-align:center;color:var(--muted);padding:32px">
+        Belum ada ujian yang dibuat. Silakan buat ujian terlebih dahulu di menu <b>Ujian</b>.
+      </div>`;
+    return;
+  }
+
+  let selectedId = initialUjianId;
+  if (!selectedId || !daftarUjian.some(u => u.id === selectedId)) {
+    const aktif = daftarUjian.find(u => u.status === 'aktif');
+    selectedId = aktif ? aktif.id : daftarUjian[0].id;
+  }
+
+  content.innerHTML = `
+    <div class="card" style="margin-bottom:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <label for="pilihUjianSel" style="font-weight:600;white-space:nowrap">Pilih Ujian:</label>
+      <select id="pilihUjianSel" style="flex:1;min-width:220px">
+        ${daftarUjian.map(u => `
+          <option value="${esc(u.id)}" ${u.id === selectedId ? 'selected' : ''}>
+            ${esc(u.judul)} (${esc(u.status)})
+          </option>`).join('')}
+      </select>
+    </div>
+    <div id="ujianDetailBody"></div>`;
+
+  const body = content.querySelector('#ujianDetailBody');
+  const sel = content.querySelector('#pilihUjianSel');
+
+  const muat = async (id) => {
+    body.innerHTML = `<div class="card" style="text-align:center;color:var(--muted);padding:24px">Memuat data...</div>`;
+    try {
+      if (mode === 'pantau') await renderPantau(body, id);
+      else await renderHasil(body, id);
+    } catch (err) {
+      body.innerHTML = `<div class="card" style="color:var(--danger,#ef4444)">${esc(err.message)}</div>`;
+    }
+  };
+
+  sel.onchange = () => muat(sel.value);
+  muat(selectedId);
+}
+
 function renderShell(page = 'beranda', param = null) {
   state.page = page;
   const user = state.data.user;
@@ -59,6 +104,8 @@ function renderShell(page = 'beranda', param = null) {
     ['beranda', 'Beranda'],
     ['soal', 'Bank Soal'],
     ['ujian', 'Ujian'],
+    ['pantau', 'Pantau'],
+    ['hasil', 'Hasil'],
     ['siswa', 'Data Siswa & Kelas'],
     ['pengaturan', 'Pengaturan']
   ] : [
@@ -107,8 +154,8 @@ function renderShell(page = 'beranda', param = null) {
   if (page === 'beranda') { $('#pageTitle').textContent = 'Beranda'; renderBeranda(content, navigate); }
   else if (page === 'soal') { $('#pageTitle').textContent = 'Bank Soal'; renderSoal(content, reload); }
   else if (page === 'ujian') { $('#pageTitle').textContent = 'Ujian'; renderUjian(content, navigate, reload); }
-  else if (page === 'pantau') { $('#pageTitle').textContent = 'Pantau Ujian'; renderPantau(content, param); }
-  else if (page === 'hasil') { $('#pageTitle').textContent = 'Hasil Ujian'; renderHasil(content, param); }
+  else if (page === 'pantau') { $('#pageTitle').textContent = 'Pantau Ujian'; renderDenganPilihUjian(content, 'pantau', param); }
+  else if (page === 'hasil') { $('#pageTitle').textContent = 'Hasil Ujian'; renderDenganPilihUjian(content, 'hasil', param); }
   else if (page === 'siswa') { $('#pageTitle').textContent = 'Data Siswa & Kelas'; renderSiswa(content, reload); }
   else if (page === 'pengaturan') { $('#pageTitle').textContent = 'Pengaturan'; renderPengaturan(content, reload); }
   else if (page === 'siswa_home') {
